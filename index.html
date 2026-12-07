@@ -121,7 +121,7 @@ function unknownWeights(t){return packable(t).filter(x=>(x.subItems?.length?x.su
 function tripDays(t){if(!t.start||!t.end)return null;let a=Date.parse(t.start+'T12:00:00Z'),b=Date.parse(t.end+'T12:00:00Z');if(!Number.isFinite(a)||!Number.isFinite(b)||b<a)return null;return Math.round((b-a)/86400000)+1}
 function tripSettings(t){return {distance:450,reserve:20,waterRate:5,waterReserve:20,capacity:120,voltage:12.8,usable:90,load:60,...(t.tools||{})}}
 function tripDistance(t){return (t.segments||[]).reduce((a,s)=>a+num(s.km),0)}
-function settings(){return `<h1>Settings</h1><div class="card"><h3>Data Management</h3><p><button class="btn secondary" onclick="fkShowOfflineDiagnostics()">Offline diagnostics</button></p><p class="muted">Your records are stored on this device. Export a backup before resetting. Built-in equipment recommendations, suggested loadouts, checklists and offline files will remain.</p><p><button class="btn secondary" onclick="document.getElementById('export').click()">Export My Data</button> <button class="btn secondary" onclick="document.getElementById('import').click()">Import My Data</button> <button class="btn secondary" onclick="fkRecovery()">Recovery snapshots</button></p><hr><h3>Reset My Data</h3><p class="muted">Permanently removes saved trips, vehicles, personal equipment, recipes, pantry, preferences, packing progress and local recovery snapshots on this device. This cannot be undone unless you have exported a backup.</p><button class="btn secondary" style="border-color:#d97d70;color:#f3aaa0" onclick="fkResetMyData()">Reset My Data…</button></div>`}
+function settings(){return `<h1>Settings</h1><div class="card"><h3>Modern Expedition compatibility</h3><p class="muted">Read-only migration readiness check. Does not change trips, equipment or backups.</p><button class="btn secondary" onclick="window.fkModernAudit?.()">Run read-only data audit</button></div><div class="card"><h3>Data Management</h3><p><button class="btn secondary" onclick="fkShowOfflineDiagnostics()">Offline diagnostics</button></p><p class="muted">Your records are stored on this device. Export a backup before resetting. Built-in equipment recommendations, suggested loadouts, checklists and offline files will remain.</p><p><button class="btn secondary" onclick="document.getElementById('export').click()">Export My Data</button> <button class="btn secondary" onclick="document.getElementById('import').click()">Import My Data</button> <button class="btn secondary" onclick="fkRecovery()">Recovery snapshots</button></p><hr><h3>Reset My Data</h3><p class="muted">Permanently removes saved trips, vehicles, personal equipment, recipes, pantry, preferences, packing progress and local recovery snapshots on this device. This cannot be undone unless you have exported a backup.</p><button class="btn secondary" style="border-color:#d97d70;color:#f3aaa0" onclick="fkResetMyData()">Reset My Data…</button></div>`}
 async function fkResetMyData(){
  if(fkResetting)return;
  if(!confirm('Reset ALL personal FIELDKIT data on this device?\n\nYour trips, vehicles, inventory, recipes, progress and recovery snapshots will be permanently removed. Built-in recommendations and offline app files will remain.\n\nExport a JSON backup first if you want to restore your records.'))return;
@@ -289,7 +289,7 @@ async function verifyOfflineReady(){
 window.addEventListener('load',()=>setTimeout(verifyOfflineReady,1200));
 // FIELDKIT update monitor: network version probe + service worker lifecycle.
 // Never unregister a worker, clear browser data, or change user records.
-const FK_RELEASE='2.1.6';
+const FK_RELEASE='2.2.0';
 let fkRegistration=null;
 let fkReloading=false;
 let fkUpdateAvailable=false;
@@ -362,4 +362,36 @@ if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostn
  });
  window.addEventListener('online',fkCheckUpdates);
 }
+</script><script type="module">
+import {inspectLegacyState,prepareModernCandidate} from './modern-expedition/data-foundation.mjs';
+window.fkModernAudit = async function () {
+  try {
+    if (!('indexedDB' in window)) throw Error('IndexedDB unavailable');
+    const db=await new Promise((resolve,reject)=>{
+      const req=indexedDB.open('fieldkit-data');
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error||Error('Database open failed'));
+      req.onupgradeneeded=()=>{req.transaction.abort();reject(Error('Database not initialised'))};
+    });
+    let saved;
+    try {
+      saved=await new Promise((resolve,reject)=>{
+        const req=db.transaction('records','readonly').objectStore('records').get('current');
+        req.onsuccess=()=>resolve(req.result);
+        req.onerror=()=>reject(req.error||Error('Database read failed'));
+      });
+    } finally {db.close()}
+    const report=inspectLegacyState(saved);
+    const candidate=report.valid?prepareModernCandidate(saved):null;
+    alert([
+      'MODERN EXPEDITION — READ-ONLY DATA AUDIT',
+      'No records have been changed.',
+      'Compatible: '+(report.valid?'Yes':'No'),
+      ...(report.counts?['Trips: '+report.counts.trips,'Vehicles: '+report.counts.vehicles,'Equipment: '+report.counts.equipment]:[]),
+      'Warnings: '+report.warnings.length,...report.warnings.slice(0,8),
+      'Errors: '+report.errors.length,...report.errors.slice(0,8),
+      'Migration candidate prepared in memory: '+(candidate?.ok?'Yes':'No')
+    ].join('\n'));
+  } catch(error) {alert('Modern Expedition audit could not complete. No records changed.\n'+error.message)}
+};
 </script></body></html>
