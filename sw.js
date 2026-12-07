@@ -1,11 +1,12 @@
 /* FIELDKIT v2.1.6 — offline navigation reliability.
    App shell only: no IndexedDB/localStorage modification. */
-const RELEASE='2.1.6';
-const CACHE='fieldkit-shell-v2.1.6';
+const RELEASE='2.2.0-dev';
+const CACHE='fieldkit-shell-v2.2.0-dev';
 const PREFIX='fieldkit-shell-';
 const ROOT=new URL('./',self.registration.scope).href;
 const ENTRY=new URL('index.html',self.registration.scope).href;
-const CORE=[ENTRY,ROOT];
+const MODULE=new URL('modern-expedition/data-foundation.mjs',self.registration.scope).href;
+const CORE=[ENTRY,ROOT,MODULE];
 const OPTIONAL=['manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','favicon.ico','version.json','icons/icon-192.png','icons/icon-512.png','icons/icon-180.png','icons/favicon-32.png','icons/favicon-16.png'].map(x=>new URL(x,self.registration.scope).href);
 const isGood=r=>r&&r.ok&&r.type!=='opaque';
 async function savedEntry(){
@@ -26,6 +27,9 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  if(!isGood(response))throw Error('FIELDKIT offline entry download failed');
  await cache.put(ENTRY,response.clone());
  await cache.put(ROOT,response.clone());
+ const moduleResponse=await fetch(MODULE,{cache:'reload'});
+ if(!isGood(moduleResponse))throw Error('FIELDKIT Modern Expedition module download failed');
+ await cache.put(MODULE,moduleResponse.clone());
  // Optional files are best-effort; failures must not discard a working app shell.
  await Promise.allSettled(OPTIONAL.map(async url=>{
   const r=await fetch(url,{cache:'reload'});
@@ -69,6 +73,13 @@ self.addEventListener('fetch',event=>{
  if(url.pathname===new URL('version.json',self.registration.scope).pathname){
   event.respondWith(fetch(request,{cache:'no-store'}).catch(async()=>await (await caches.open(CACHE)).match(url.href)||new Response('{}',{headers:{'Content-Type':'application/json'}})));
   return;
+ }
+ if(url.href===MODULE){
+  event.respondWith((async()=>{
+   const cached=await (await caches.open(CACHE)).match(MODULE);
+   if(cached)return cached;
+   try{return await fetch(request)}catch(_){return new Response('Module unavailable offline',{status:503})}
+  })());return;
  }
  if(OPTIONAL.includes(url.href)){
   event.respondWith((async()=>{
